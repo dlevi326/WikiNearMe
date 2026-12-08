@@ -233,7 +233,13 @@ struct NearbyView: View {
                     set: { viewModel.setRadiusMiles($0) }
                 ),
                 in: 0.1...5.0,
-                step: 0.1
+                step: 0.1,
+                onEditingChanged: { editing in
+                    // Refresh only when the drag ends, not on every intermediate tick
+                    if !editing {
+                        Task { await viewModel.refreshArticles() }
+                    }
+                }
             )
             .tint(.blue)
         }

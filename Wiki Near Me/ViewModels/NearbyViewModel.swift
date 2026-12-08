@@ -153,7 +153,7 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
             
             articles = curated
             isLoading = false
-            
+
             // Fetch pageviews in background
             Task.detached { [weak self] in
                 guard let self = self else { return }
@@ -191,9 +191,9 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
         
         // Sort based on selected option
         let sorted = sortArticles(filtered)
-        
-        // Take top 30
-        return Array(sorted.prefix(30))
+
+        // Cap the displayed list so the UI isn't flooded
+        return Array(sorted.prefix(50))
     }
     
     private func sortArticles(_ articles: [Article]) -> [Article] {

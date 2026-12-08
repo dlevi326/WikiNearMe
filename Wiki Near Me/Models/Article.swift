@@ -91,17 +91,14 @@ struct Article: Identifiable, Codable, Hashable {
     
     /// Check if article meets curation requirements
     var meetsCurationCriteria: Bool {
-        // Must have extract
-        guard let extract = extract else { return false }
-        
-        // Minimum extract length: 280 characters
-        guard extract.count >= 280 else { return false }
-        
+        // Must have a reasonably substantial extract (filters stubs/empty pages)
+        guard let extract, extract.count >= 280 else { return false }
+
         // Filter out disambiguation pages
         if title.contains("(disambiguation)") {
             return false
         }
-        
+
         return true
     }
 }

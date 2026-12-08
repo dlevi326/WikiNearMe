@@ -92,7 +92,7 @@ actor WikipediaClient {
             URLQueryItem(name: "list", value: "geosearch"),
             URLQueryItem(name: "gscoord", value: "\(coordinate.latitude)|\(coordinate.longitude)"),
             URLQueryItem(name: "gsradius", value: String(radiusMeters)),
-            URLQueryItem(name: "gslimit", value: "50"),
+            URLQueryItem(name: "gslimit", value: "100"),
             URLQueryItem(name: "gsprop", value: "type|name|country|region|globe|dim|dist")
         ]
         
@@ -125,7 +125,7 @@ actor WikipediaClient {
             URLQueryItem(name: "action", value: "query"),
             URLQueryItem(name: "list", value: "search"),
             URLQueryItem(name: "srnamespace", value: "0"),
-            URLQueryItem(name: "srlimit", value: "50"),
+            URLQueryItem(name: "srlimit", value: "100"),
             URLQueryItem(name: "srsearch", value: "nearcoord:\(coordinate.latitude),\(coordinate.longitude),\(radiusMeters)")
         ]
         
