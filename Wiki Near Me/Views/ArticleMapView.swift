@@ -13,34 +13,28 @@ struct ArticleMapView: View {
     let articles: [Article]
     @Binding var selectedArticle: Article?
     @State private var position: MapCameraPosition = .automatic
-    @State private var showingSheet = false
-    
+
     // Filter articles with coordinates
     private var mappableArticles: [Article] {
         articles.filter { $0.coordinate != nil }
     }
-    
+
     var body: some View {
-        ZStack {
-            Map(position: $position, selection: $selectedArticle) {
-                ForEach(mappableArticles) { article in
-                    if let coordinate = article.coordinate {
-                        Marker(article.title, coordinate: coordinate.clCoordinate)
-                            .tag(article)
-                    }
+        Map(position: $position, selection: $selectedArticle) {
+            ForEach(mappableArticles) { article in
+                if let coordinate = article.coordinate {
+                    Marker(article.title, coordinate: coordinate.clCoordinate)
+                        .tag(article)
                 }
             }
-            .mapStyle(.standard)
-            .onChange(of: selectedArticle) { _, newValue in
-                showingSheet = newValue != nil
-            }
         }
-        .sheet(isPresented: $showingSheet) {
-            if let article = selectedArticle {
-                ArticlePreviewSheet(article: article, selectedArticle: $selectedArticle)
-                    .presentationDetents([.height(200), .medium])
-                    .presentationDragIndicator(.visible)
-            }
+        .mapStyle(.standard)
+        // Driving the sheet off the selection (not a separate bool) means
+        // dismissing clears selectedArticle, so re-tapping the same pin reopens it.
+        .sheet(item: $selectedArticle) { article in
+            ArticlePreviewSheet(article: article, selectedArticle: $selectedArticle)
+                .presentationDetents([.height(200), .medium])
+                .presentationDragIndicator(.visible)
         }
     }
 }

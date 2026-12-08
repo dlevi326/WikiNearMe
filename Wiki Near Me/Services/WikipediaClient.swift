@@ -14,7 +14,17 @@ actor WikipediaClient {
     private let apiPath = "/w/api.php"
     private let restPath = "/api/rest_v1/page/summary"
     private let pageviewsBaseURL = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/all-agents"
-    
+
+    // Wikimedia APIs require a descriptive User-Agent (the REST endpoints 403
+    // generic/default agents). One configured session is reused for every call.
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.httpAdditionalHeaders = [
+            "User-Agent": "WikiNearMe/1.0 (https://github.com/dlevi326/WikiNearMe)"
+        ]
+        return URLSession(configuration: config)
+    }()
+
     // In-memory cache for summaries
     private var summaryCache: [String: ArticleSummary] = [:]
     
@@ -100,17 +110,17 @@ actor WikipediaClient {
             throw URLError(.badURL)
         }
         
-        let (data, _) = try await URLSession.shared.data(from: url)
-        
+        let (data, _) = try await session.data(from: url)
+
         struct Response: Codable {
-            let query: Query
+            let query: Query?
             struct Query: Codable {
                 let geosearch: [GeoSearchResult]
             }
         }
-        
+
         let response = try JSONDecoder().decode(Response.self, from: data)
-        return response.query.geosearch.map { $0.toArticle() }
+        return (response.query?.geosearch ?? []).map { $0.toArticle() }
     }
     
     /// Fetch pages near coordinate using search
@@ -133,8 +143,8 @@ actor WikipediaClient {
             throw URLError(.badURL)
         }
         
-        let (data, _) = try await URLSession.shared.data(from: url)
-        
+        let (data, _) = try await session.data(from: url)
+
         struct Response: Codable {
             let query: Query?
             struct Query: Codable {
@@ -161,15 +171,23 @@ actor WikipediaClient {
     
     /// Fetch summary for an article
     func fetchSummary(for article: Article) async throws -> Article {
-        let normalizedTitle = article.title.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? article.title
-        
         // Check cache
         if let cached = summaryCache[article.title] {
             return mergeArticleWithSummary(article, summary: cached)
         }
-        
-        let url = URL(string: baseURL + restPath + "/\(normalizedTitle)")!
-        let (data, _) = try await URLSession.shared.data(from: url)
+
+        // Encode as a single path component: spaces -> underscores (canonical
+        // Wikipedia form) and encode "/" so titles like "AC/DC" don't break the path.
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("/")
+        guard let normalizedTitle = article.title
+            .replacingOccurrences(of: " ", with: "_")
+            .addingPercentEncoding(withAllowedCharacters: allowed),
+              let url = URL(string: baseURL + restPath + "/\(normalizedTitle)") else {
+            throw URLError(.badURL)
+        }
+
+        let (data, _) = try await session.data(from: url)
         
         let summary = try JSONDecoder().decode(ArticleSummary.self, from: data)
         
@@ -287,15 +305,21 @@ actor WikipediaClient {
     }
     
     private func fetchPageviewsForTitle(_ title: String, start: String, end: String) async -> Int? {
-        guard let encodedTitle = title.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
+        // The pageviews API keys articles by their canonical underscore title;
+        // encode "/" too so slashed titles resolve.
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("/")
+        guard let encodedTitle = title
+            .replacingOccurrences(of: " ", with: "_")
+            .addingPercentEncoding(withAllowedCharacters: allowed) else {
             return nil
         }
-        
+
         let urlString = "\(pageviewsBaseURL)/\(encodedTitle)/daily/\(start)/\(end)"
         guard let url = URL(string: urlString) else { return nil }
-        
+
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let (data, _) = try await session.data(from: url)
             
             struct PageviewsResponse: Codable {
                 let items: [PageviewItem]

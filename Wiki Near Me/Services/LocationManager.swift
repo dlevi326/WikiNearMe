@@ -126,6 +126,9 @@ class LocationManager: NSObject {
     /// Helper to perform the actual location fetch
     private func performLocationFetch() async -> CLLocationCoordinate2D? {
         return await withCheckedContinuation { continuation in
+            // A fetch is already in flight: resume the prior one so its awaiter
+            // doesn't hang forever when we overwrite the stored continuation.
+            locationContinuation?.resume(returning: nil)
             self.locationContinuation = continuation
             locationManager.requestLocation()
         }
