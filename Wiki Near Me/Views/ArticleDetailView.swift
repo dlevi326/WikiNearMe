@@ -135,7 +135,9 @@ struct ArticleDetailView: View {
                             )
                         }
                         .disabled(article.extract == nil || article.extract?.isEmpty == true)
-                        
+                        .accessibilityLabel(isBookmarked ? "Remove bookmark" : "Add bookmark")
+                        .accessibilityIdentifier("bookmarkButton")
+
                         // Open in Safari button
                         if article.pageURL != nil {
                             Button {
@@ -201,8 +203,7 @@ struct ArticleDetailView: View {
             distanceMeters: 500,
             extract: "The Empire State Building is a 102-story Art Deco skyscraper in Midtown Manhattan, New York City. It was designed by Shreve, Lamb & Harmon and built from 1930 to 1931. Its name is derived from \"Empire State\", the nickname of the state of New York.",
             thumbnailURL: nil,
-            pageURL: URL(string: "https://en.wikipedia.org/wiki/Empire_State_Building"),
-            source: .geosearch
+            pageURL: URL(string: "https://en.wikipedia.org/wiki/Empire_State_Building")
         )
     )
     .modelContainer(for: Bookmark.self, inMemory: true)

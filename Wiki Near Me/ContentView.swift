@@ -16,11 +16,13 @@ struct ContentView: View {
                 .tabItem {
                     Label("Nearby", systemImage: "location.circle.fill")
                 }
-            
+                .accessibilityIdentifier("nearbyTab")
+
             BookmarksView()
                 .tabItem {
                     Label("Bookmarks", systemImage: "bookmark.fill")
                 }
+                .accessibilityIdentifier("bookmarksTab")
         }
     }
 }
