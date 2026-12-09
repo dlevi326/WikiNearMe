@@ -71,8 +71,7 @@ final class Bookmark {
             extract: validExtract,
             thumbnailURL: thumbnailURLString.flatMap { URL(string: $0) },
             pageURL: pageURLString.flatMap { URL(string: $0) },
-            coordinate: coordinate,
-            source: .geosearch
+            coordinate: coordinate
         )
     }
 }

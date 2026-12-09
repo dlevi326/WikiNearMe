@@ -14,8 +14,6 @@ struct NearbyView: View {
     
     @State private var viewMode: ViewMode = .list
     @State private var searchText = ""
-    @State private var showingDetail = false
-    @State private var isSearchFocused = false
     
     enum ViewMode {
         case list, map
@@ -34,7 +32,9 @@ struct NearbyView: View {
                     }
                     
                     controlsCard
-                
+
+                    categoryChips
+
                     contentView
                 }
                 .overlay(alignment: .top) {
@@ -90,6 +90,41 @@ struct NearbyView: View {
         .ignoresSafeArea()
     }
     
+    @ViewBuilder private var categoryChips: some View {
+        if !viewModel.availableCategories.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    categoryChip(title: "All", isSelected: viewModel.selectedCategory == nil) {
+                        viewModel.selectedCategory = nil
+                    }
+                    ForEach(viewModel.availableCategories, id: \.self) { category in
+                        categoryChip(title: category, isSelected: viewModel.selectedCategory == category) {
+                            viewModel.selectedCategory = (viewModel.selectedCategory == category) ? nil : category
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private func categoryChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(isSelected ? .white : .primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(
+                    Capsule().fill(isSelected ? Color.blue : Color(.secondarySystemGroupedBackground))
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("categoryChip_\(title)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
     private var controlsCard: some View {
         VStack(spacing: 16) {
             searchBar
@@ -119,9 +154,9 @@ struct NearbyView: View {
                     .onSubmit {
                         Task {
                             await viewModel.searchLocation(searchText)
-                            isSearchFocused = false
                         }
                     }
+                    .accessibilityIdentifier("searchLocationField")
                 
                 if !searchText.isEmpty {
                     Button {
@@ -160,9 +195,11 @@ struct NearbyView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .shadow(color: .blue.opacity(0.3), radius: 5, y: 2)
             }
+            .accessibilityLabel("Use current location")
+            .accessibilityIdentifier("useCurrentLocationButton")
         }
     }
-    
+
     private var suggestionsDropdown: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(viewModel.locationSuggestions) { suggestion in
@@ -233,9 +270,16 @@ struct NearbyView: View {
                     set: { viewModel.setRadiusMiles($0) }
                 ),
                 in: 0.1...5.0,
-                step: 0.1
+                step: 0.1,
+                onEditingChanged: { editing in
+                    // Refresh only when the drag ends, not on every intermediate tick
+                    if !editing {
+                        Task { await viewModel.refreshArticles() }
+                    }
+                }
             )
             .tint(.blue)
+            .accessibilityIdentifier("radiusSlider")
         }
     }
     
@@ -247,7 +291,8 @@ struct NearbyView: View {
                     Label("Map", systemImage: "map").tag(ViewMode.map)
                 }
                 .pickerStyle(.segmented)
-                
+                .accessibilityIdentifier("viewModePicker")
+
                 Button {
                     Task {
                         await viewModel.refreshArticles()
@@ -269,6 +314,8 @@ struct NearbyView: View {
                     viewModel.isLoading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default,
                     value: viewModel.isLoading
                 )
+                .accessibilityLabel("Refresh")
+                .accessibilityIdentifier("refreshButton")
             }
             
             // Sort picker
@@ -278,19 +325,27 @@ struct NearbyView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .accessibilityIdentifier("sortPicker")
         }
     }
     
     private var contentView: some View {
         ZStack {
-            if viewModel.isLoading {
-                loadingView
-            } else if let error = viewModel.errorMessage {
-                errorView(error: error)
-            } else if viewModel.articles.isEmpty {
-                emptyView
-            } else {
+            // Keep the map mounted in map mode (so camera state and "Search this
+            // area" survive refreshes and empty results), and keep the list
+            // mounted whenever we already have content (so a refresh doesn't blank it).
+            if viewMode == .map || !viewModel.articles.isEmpty {
                 articlesView
+            }
+
+            // Loading / error / empty only take over the screen when there's
+            // nothing to show underneath them.
+            if viewModel.isLoading && viewModel.articles.isEmpty {
+                loadingView
+            } else if let error = viewModel.error, viewModel.articles.isEmpty {
+                errorView(error: error.message)
+            } else if viewModel.articles.isEmpty && viewMode == .list {
+                emptyView
             }
         }
         .animation(.easeInOut(duration: 0.3), value: viewModel.isLoading)
@@ -344,16 +399,14 @@ struct NearbyView: View {
             switch viewMode {
             case .list:
                 ArticleListView(
-                    articles: viewModel.articles,
-                    selectedArticle: $viewModel.selectedArticle
+                    articles: viewModel.displayedArticles,
+                    selectedArticle: $viewModel.selectedArticle,
+                    onRefresh: { await viewModel.refreshArticles() }
                 )
                 .transition(.opacity)
             case .map:
-                ArticleMapView(
-                    articles: viewModel.articles,
-                    selectedArticle: $viewModel.selectedArticle
-                )
-                .transition(.opacity)
+                ArticleMapView(viewModel: viewModel)
+                    .transition(.opacity)
             }
         }
     }

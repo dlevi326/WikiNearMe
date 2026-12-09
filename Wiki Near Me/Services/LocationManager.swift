@@ -20,7 +20,10 @@ class LocationManager: NSObject {
     var locationError: String?
     
     private let locationManager = CLLocationManager()
-    private var locationContinuation: CheckedContinuation<CLLocationCoordinate2D?, Never>?
+    // Multiple callers can await a fix at once (e.g. the initial .task and a
+    // "use current location" tap). They coalesce onto one request and all
+    // receive the same result, instead of an earlier caller being failed out.
+    private var locationContinuations: [CheckedContinuation<CLLocationCoordinate2D?, Never>] = []
     
     // Demo location: New York City (Times Square)
     static let demoLocation = CLLocationCoordinate2D(latitude: 40.7580, longitude: -73.9855)
@@ -126,8 +129,20 @@ class LocationManager: NSObject {
     /// Helper to perform the actual location fetch
     private func performLocationFetch() async -> CLLocationCoordinate2D? {
         return await withCheckedContinuation { continuation in
-            self.locationContinuation = continuation
-            locationManager.requestLocation()
+            locationContinuations.append(continuation)
+            // Only one in-flight request; additional callers join the same one.
+            if locationContinuations.count == 1 {
+                locationManager.requestLocation()
+            }
+        }
+    }
+
+    /// Deliver a result to every awaiting caller and clear the queue.
+    private func resumeLocationWaiters(with coordinate: CLLocationCoordinate2D?) {
+        let waiters = locationContinuations
+        locationContinuations.removeAll()
+        for waiter in waiters {
+            waiter.resume(returning: coordinate)
         }
     }
     
@@ -166,16 +181,14 @@ extension LocationManager: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
             guard let location = locations.last else {
-                locationContinuation?.resume(returning: nil)
-                locationContinuation = nil
+                resumeLocationWaiters(with: nil)
                 return
             }
-            
+
             currentLocation = location.coordinate
             isUsingDemoLocation = false
-            locationContinuation?.resume(returning: location.coordinate)
-            locationContinuation = nil
-            
+            resumeLocationWaiters(with: location.coordinate)
+
             // Stop updating after one fix
             manager.stopUpdatingLocation()
         }
@@ -184,14 +197,13 @@ extension LocationManager: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         Task { @MainActor in
             locationError = error.localizedDescription
-            
+
             // Fall back to demo location on error
             currentLocation = Self.demoLocation
             isUsingDemoLocation = true
-            
-            locationContinuation?.resume(returning: Self.demoLocation)
-            locationContinuation = nil
-            
+
+            resumeLocationWaiters(with: Self.demoLocation)
+
             manager.stopUpdatingLocation()
         }
     }

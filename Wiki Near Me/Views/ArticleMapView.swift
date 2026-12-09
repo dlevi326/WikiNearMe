@@ -10,37 +10,83 @@ import MapKit
 
 /// Map view showing article locations
 struct ArticleMapView: View {
-    let articles: [Article]
-    @Binding var selectedArticle: Article?
+    @Bindable var viewModel: NearbyViewModel
     @State private var position: MapCameraPosition = .automatic
-    @State private var showingSheet = false
-    
-    // Filter articles with coordinates
+    @State private var cameraCenter: CLLocationCoordinate2D?
+
+    // Only articles with coordinates can be pinned.
     private var mappableArticles: [Article] {
-        articles.filter { $0.coordinate != nil }
+        viewModel.displayedArticles.filter { $0.coordinate != nil }
     }
-    
+
+    // Show "Search this area" once the camera has moved well away from the
+    // current search center — hides right after a search, reappears on pan.
+    private var showSearchArea: Bool {
+        guard let center = viewModel.currentCoordinate, let cam = cameraCenter else { return false }
+        let from = CLLocation(latitude: center.latitude, longitude: center.longitude)
+        let to = CLLocation(latitude: cam.latitude, longitude: cam.longitude)
+        return from.distance(from: to) > Double(viewModel.radiusMeters) * 0.5
+    }
+
     var body: some View {
-        ZStack {
-            Map(position: $position, selection: $selectedArticle) {
-                ForEach(mappableArticles) { article in
-                    if let coordinate = article.coordinate {
-                        Marker(article.title, coordinate: coordinate.clCoordinate)
-                            .tag(article)
-                    }
+        Map(position: $position, selection: $viewModel.selectedArticle) {
+            UserAnnotation()
+            ForEach(mappableArticles) { article in
+                if let coordinate = article.coordinate {
+                    Marker(article.title, coordinate: coordinate.clCoordinate)
+                        .tag(article)
                 }
             }
-            .mapStyle(.standard)
-            .onChange(of: selectedArticle) { _, newValue in
-                showingSheet = newValue != nil
+        }
+        .mapStyle(.standard)
+        .mapControls {
+            MapUserLocationButton()
+            MapCompass()
+        }
+        .onMapCameraChange(frequency: .onEnd) { context in
+            cameraCenter = context.region.center
+        }
+        .overlay(alignment: .top) {
+            if showSearchArea {
+                Button {
+                    if let center = cameraCenter {
+                        Task { await viewModel.searchArea(center: center) }
+                    }
+                } label: {
+                    Label("Search this area", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.regularMaterial, in: Capsule())
+                        .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
+                }
+                .padding(.top, 12)
+                .accessibilityIdentifier("searchThisAreaButton")
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .sheet(isPresented: $showingSheet) {
-            if let article = selectedArticle {
-                ArticlePreviewSheet(article: article, selectedArticle: $selectedArticle)
-                    .presentationDetents([.height(200), .medium])
-                    .presentationDragIndicator(.visible)
+        .overlay(alignment: .bottomTrailing) {
+            Button {
+                withAnimation { position = .automatic }
+            } label: {
+                Image(systemName: "scope")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.blue)
+                    .frame(width: 44, height: 44)
+                    .background(.regularMaterial, in: Circle())
+                    .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
             }
+            .padding(16)
+            .accessibilityLabel("Fit all results")
+            .accessibilityIdentifier("recenterButton")
+        }
+        .animation(.easeInOut(duration: 0.2), value: showSearchArea)
+        // Driving the sheet off the selection (not a separate bool) means
+        // dismissing clears selectedArticle, so re-tapping the same pin reopens it.
+        .sheet(item: $viewModel.selectedArticle) { article in
+            ArticlePreviewSheet(article: article, selectedArticle: $viewModel.selectedArticle)
+                .presentationDetents([.height(200), .medium])
+                .presentationDragIndicator(.visible)
         }
     }
 }
@@ -50,7 +96,7 @@ struct ArticlePreviewSheet: View {
     let article: Article
     @Binding var selectedArticle: Article?
     @State private var showingDetail = false
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 14) {
@@ -61,7 +107,7 @@ struct ArticlePreviewSheet: View {
                         .fontWeight(.semibold)
                         .lineLimit(2)
                         .foregroundStyle(.primary)
-                    
+
                     if let distance = article.distanceMeters {
                         HStack(spacing: 4) {
                             Image(systemName: "location.fill")
@@ -72,9 +118,9 @@ struct ArticlePreviewSheet: View {
                         .foregroundStyle(.blue)
                     }
                 }
-                
+
                 Spacer()
-                
+
                 // Thumbnail
                 if let thumbnailURL = article.thumbnailURL {
                     AsyncImageView(url: thumbnailURL, width: 80, height: 80)
@@ -97,7 +143,7 @@ struct ArticlePreviewSheet: View {
                         )
                 }
             }
-            
+
             if let extract = article.extract {
                 Text(extract)
                     .font(.caption)
@@ -105,7 +151,7 @@ struct ArticlePreviewSheet: View {
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
             }
-            
+
             Button {
                 showingDetail = true
             } label: {
@@ -147,17 +193,18 @@ struct ArticlePreviewSheet: View {
 }
 
 #Preview {
-    ArticleMapView(
-        articles: [
-            Article(
-                id: "1",
-                title: "Empire State Building",
-                distanceMeters: 500,
-                extract: "The Empire State Building is a 102-story Art Deco skyscraper in Midtown Manhattan.",
-                coordinate: Article.Coordinate(latitude: 40.7484, longitude: -73.9857),
-                source: .geosearch
-            )
-        ],
-        selectedArticle: .constant(nil)
-    )
+    let viewModel = NearbyViewModel()
+    viewModel.currentCoordinate = CLLocationCoordinate2D(latitude: 40.7484, longitude: -73.9857)
+    viewModel.articles = [
+        Article(
+            id: "1",
+            title: "Empire State Building",
+            distanceMeters: 500,
+            extract: "The Empire State Building is a 102-story Art Deco skyscraper in Midtown Manhattan.",
+            coordinate: Article.Coordinate(latitude: 40.7484, longitude: -73.9857),
+            category: "landmark"
+        )
+    ]
+    return ArticleMapView(viewModel: viewModel)
+        .environment(LocationManager())
 }
