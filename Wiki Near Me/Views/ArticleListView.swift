@@ -71,27 +71,15 @@ struct ArticleRowView: View {
                     .lineLimit(2)
                     .foregroundStyle(.primary)
                 
-                // Distance + category
-                HStack(spacing: 8) {
-                    if let distance = article.distanceMeters {
-                        HStack(spacing: 4) {
-                            Image(systemName: "location.fill")
-                                .font(.system(size: 10))
-                            Text(DistanceFormatter.format(meters: distance))
-                                .font(.subheadline)
-                        }
-                        .foregroundStyle(.blue)
+                // Distance
+                if let distance = article.distanceMeters {
+                    HStack(spacing: 4) {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 10))
+                        Text(DistanceFormatter.format(meters: distance))
+                            .font(.subheadline)
                     }
-
-                    if let category = article.categoryLabel {
-                        Text(category)
-                            .font(.caption2)
-                            .fontWeight(.medium)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.secondary.opacity(0.12)))
-                    }
+                    .foregroundStyle(.blue)
                 }
                 
                 // Extract preview
@@ -126,9 +114,6 @@ struct ArticleRowView: View {
         var parts = [article.title]
         if let distance = article.distanceMeters {
             parts.append(DistanceFormatter.format(meters: distance))
-        }
-        if let category = article.categoryLabel {
-            parts.append(category)
         }
         return parts.joined(separator: ", ")
     }

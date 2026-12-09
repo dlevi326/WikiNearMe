@@ -64,10 +64,12 @@ struct Article: Identifiable, Codable, Hashable {
         self.pageviews = pageviews
     }
 
-    /// Human-friendly category label (capitalized geotag type), if present.
-    var categoryLabel: String? {
-        guard let category, !category.isEmpty else { return nil }
-        return category.prefix(1).uppercased() + category.dropFirst()
+    /// Whether this is a landmark. Untyped geotagged pages are treated as
+    /// landmarks (Wikipedia's default), so we keep nil/empty categories and
+    /// explicit "landmark" and drop cities, mountains, rivers, transit, etc.
+    var isLandmark: Bool {
+        guard let category, !category.isEmpty else { return true }
+        return category.lowercased() == "landmark"
     }
     
     /// Calculate curation score (lower is better)
