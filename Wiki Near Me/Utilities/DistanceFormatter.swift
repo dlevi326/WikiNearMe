@@ -7,23 +7,20 @@
 
 import Foundation
 
-/// Formats distances in miles/feet
+/// Formats distances using the viewer's locale (metric vs. imperial).
 struct DistanceFormatter {
-    /// Format distance in meters to miles or feet
+    // naturalScale picks the locale's preferred unit and scales it (ft/mi in the
+    // US, m/km elsewhere), so we don't hardcode imperial.
+    private static let formatter: MeasurementFormatter = {
+        let formatter = MeasurementFormatter()
+        formatter.unitOptions = .naturalScale
+        formatter.numberFormatter.maximumFractionDigits = 1
+        return formatter
+    }()
+
+    /// Format a distance in meters for display in the current locale.
     static func format(meters: Double?) -> String {
-        guard let meters = meters else {
-            return ""
-        }
-        
-        let miles = meters / 1609.34
-        
-        if miles >= 0.1 {
-            // Show miles
-            return String(format: "%.1f mi", miles)
-        } else {
-            // Show feet for distances under 0.1 miles
-            let feet = meters * 3.28084
-            return String(format: "%.0f ft", feet)
-        }
+        guard let meters else { return "" }
+        return formatter.string(from: Measurement(value: meters, unit: UnitLength.meters))
     }
 }

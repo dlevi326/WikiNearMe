@@ -17,7 +17,9 @@ struct Article: Identifiable, Codable, Hashable {
     let thumbnailURL: URL?
     let pageURL: URL?
     let coordinate: Coordinate?
-    let source: ArticleSource
+    /// Primary geotag type from the geosearch API (e.g. "landmark", "city",
+    /// "mountain"). Used for category filtering. Optional — not all pages have one.
+    let category: String?
     var pageviews: Int?
     
     /// Wrapper for CLLocationCoordinate2D to make it Codable
@@ -40,11 +42,6 @@ struct Article: Identifiable, Codable, Hashable {
         }
     }
     
-    enum ArticleSource: String, Codable {
-        case geosearch
-        case nearcoord
-    }
-    
     init(
         id: String,
         title: String,
@@ -53,7 +50,7 @@ struct Article: Identifiable, Codable, Hashable {
         thumbnailURL: URL? = nil,
         pageURL: URL? = nil,
         coordinate: Coordinate? = nil,
-        source: ArticleSource,
+        category: String? = nil,
         pageviews: Int? = nil
     ) {
         self.id = id
@@ -63,8 +60,14 @@ struct Article: Identifiable, Codable, Hashable {
         self.thumbnailURL = thumbnailURL
         self.pageURL = pageURL
         self.coordinate = coordinate
-        self.source = source
+        self.category = category
         self.pageviews = pageviews
+    }
+
+    /// Human-friendly category label (capitalized geotag type), if present.
+    var categoryLabel: String? {
+        guard let category, !category.isEmpty else { return nil }
+        return category.prefix(1).uppercased() + category.dropFirst()
     }
     
     /// Calculate curation score (lower is better)
