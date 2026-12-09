@@ -10,11 +10,10 @@ Wiki Near Me ("the App") is committed to protecting your privacy. This Privacy P
 
 ### Location Data
 The App requests access to your device's location to discover Wikipedia articles near you. This location data:
-- **Stays on your device** - We do not collect, store, or transmit your location to our servers
-- Is used **only** to query Wikipedia's public APIs for nearby articles
-- Is processed **locally on your device**
-- Is **never shared** with third parties
-- Is **never used for tracking or analytics**
+- Is used **only** to find Wikipedia articles near you
+- Is **sent to Wikipedia's public APIs** (as coordinates) to retrieve nearby articles — see [Third-Party Services](#third-party-services) below
+- Is **not collected, stored, or retained** by the App or its developer
+- Is **never used for tracking, advertising, or analytics**
 
 ### Data We Don't Collect
 We do not collect, store, or process:

@@ -67,5 +67,6 @@ docs/           Privacy policy (served via GitHub Pages)
 
 ## Privacy
 
-Location is used only to query Wikipedia's public APIs and never leaves the
-device. See [docs/privacy-policy.md](docs/privacy-policy.md).
+Your coordinates are sent to Wikipedia's public APIs to find nearby articles.
+The app itself does not collect, store, or track your location. See
+[docs/privacy-policy.md](docs/privacy-policy.md).

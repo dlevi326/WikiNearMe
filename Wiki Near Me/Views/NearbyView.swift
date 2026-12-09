@@ -122,6 +122,7 @@ struct NearbyView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("categoryChip_\(title)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var controlsCard: some View {
@@ -330,14 +331,21 @@ struct NearbyView: View {
     
     private var contentView: some View {
         ZStack {
-            if viewModel.isLoading {
-                loadingView
-            } else if let error = viewModel.error {
-                errorView(error: error.message)
-            } else if viewModel.articles.isEmpty {
-                emptyView
-            } else {
+            // Keep the map mounted in map mode (so camera state and "Search this
+            // area" survive refreshes and empty results), and keep the list
+            // mounted whenever we already have content (so a refresh doesn't blank it).
+            if viewMode == .map || !viewModel.articles.isEmpty {
                 articlesView
+            }
+
+            // Loading / error / empty only take over the screen when there's
+            // nothing to show underneath them.
+            if viewModel.isLoading && viewModel.articles.isEmpty {
+                loadingView
+            } else if let error = viewModel.error, viewModel.articles.isEmpty {
+                errorView(error: error.message)
+            } else if viewModel.articles.isEmpty && viewMode == .list {
+                emptyView
             }
         }
         .animation(.easeInOut(duration: 0.3), value: viewModel.isLoading)

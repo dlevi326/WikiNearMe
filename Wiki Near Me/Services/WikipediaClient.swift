@@ -135,13 +135,26 @@ actor WikipediaClient: WikipediaProviding {
 
         struct Response: Codable {
             let query: Query?
+            let error: MediaWikiError?
             struct Query: Codable {
                 let geosearch: [GeoSearchResult]
             }
         }
 
         let response = try JSONDecoder().decode(Response.self, from: data)
+        // MediaWiki error responses carry an `error` object and no `query`, so
+        // surface them as a real failure instead of an empty (successful) result.
+        if let apiError = response.error {
+            throw apiError
+        }
         return (response.query?.geosearch ?? []).map { $0.toArticle() }
+    }
+
+    /// A MediaWiki API error payload (`{"error":{"code":..,"info":..}}`).
+    struct MediaWikiError: Codable, LocalizedError {
+        let code: String
+        let info: String
+        var errorDescription: String? { info }
     }
 
     /// Fetch summary for an article
