@@ -36,8 +36,10 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     // popularity filter applied. `curatedArticles` is the unfiltered superset we
     // derive it from — kept around so lowering the slider can bring pages back
     // (filtering is destructive; we can't recover hidden items from `articles`).
+    // The map pins `curatedArticles`, not `articles`: the popularity filter is a
+    // list-only control (hidden in Map mode), so it must not strip map pins.
     var articles: [Article] = []
-    private var curatedArticles: [Article] = []
+    var curatedArticles: [Article] = []
     var selectedArticle: Article?
     var isLoading = false
     var error: NearbyError?
