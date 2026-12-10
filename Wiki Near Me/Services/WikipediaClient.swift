@@ -123,7 +123,11 @@ actor WikipediaClient: WikipediaProviding {
             URLQueryItem(name: "list", value: "geosearch"),
             URLQueryItem(name: "gscoord", value: "\(coordinate.latitude)|\(coordinate.longitude)"),
             URLQueryItem(name: "gsradius", value: String(radiusMeters)),
-            URLQueryItem(name: "gslimit", value: "100"),
+            // 500 is the max geosearch returns for normal clients. Geosearch is
+            // nearest-first, so a smaller cap in a dense area never reaches the
+            // edge of a large radius — the nearest N fill it. We want every
+            // landmark in range, so ask for as many as the API will give.
+            URLQueryItem(name: "gslimit", value: "500"),
             URLQueryItem(name: "gsprop", value: "type|name|country|region|globe|dim|dist")
         ]
 
@@ -260,28 +264,41 @@ actor WikipediaClient: WikipediaProviding {
         let startDateStr = dateFormatter.string(from: startDate)
         let endDateStr = dateFormatter.string(from: endDate)
 
+        // Serve fresh cache hits without a request; collect the rest to fetch.
+        var toFetch: [String] = []
+        for title in titles {
+            if let cached = pageviewsCache[title],
+               now.timeIntervalSince(cached.fetchedAt) < cacheExpiryInterval {
+                results[title] = cached.views
+            } else {
+                toFetch.append(title)
+            }
+        }
+
         var didWriteCache = false
 
+        // Sliding window of at most `maxConcurrent` in-flight requests, matching
+        // fetchSummaries. Without the result cap a cold dense-area search can
+        // need hundreds of pageview lookups, which must not all fire at once;
+        // and when a newer refresh cancels this batch, stop enqueuing more.
+        let maxConcurrent = 8
         await withTaskGroup(of: (String, Int?).self) { group in
-            for title in titles {
-                // Serve fresh cache hits without a request
-                if let cached = pageviewsCache[title],
-                   now.timeIntervalSince(cached.fetchedAt) < cacheExpiryInterval {
-                    results[title] = cached.views
-                    continue
-                }
+            var iterator = toFetch.makeIterator()
 
-                group.addTask {
-                    let views = await self.fetchPageviewsForTitle(title, start: startDateStr, end: endDateStr)
-                    return (title, views)
-                }
+            var started = 0
+            while started < maxConcurrent, let title = iterator.next() {
+                group.addTask { (title, await self.fetchPageviewsForTitle(title, start: startDateStr, end: endDateStr)) }
+                started += 1
             }
 
-            for await (title, views) in group {
+            while let (title, views) = await group.next() {
                 if let views = views {
                     results[title] = views
                     pageviewsCache[title] = CachedViews(views: views, fetchedAt: now)
                     didWriteCache = true
+                }
+                if !Task.isCancelled, let nextTitle = iterator.next() {
+                    group.addTask { (nextTitle, await self.fetchPageviewsForTitle(nextTitle, start: startDateStr, end: endDateStr)) }
                 }
             }
         }

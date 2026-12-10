@@ -64,14 +64,6 @@ struct Article: Identifiable, Codable, Hashable {
         self.pageviews = pageviews
     }
 
-    /// Whether this is a landmark. Untyped geotagged pages are treated as
-    /// landmarks (Wikipedia's default), so we keep nil/empty categories and
-    /// explicit "landmark" and drop cities, mountains, rivers, transit, etc.
-    var isLandmark: Bool {
-        guard let category, !category.isEmpty else { return true }
-        return category.lowercased() == "landmark"
-    }
-    
     /// Calculate popularity score (higher is better)
     /// Falls back to extract length + thumbnail bonus if pageviews unavailable
     var popularityScore: Int {
@@ -86,14 +78,7 @@ struct Article: Identifiable, Codable, Hashable {
     
     /// Check if article meets curation requirements
     var meetsCurationCriteria: Bool {
-        // Must have a reasonably substantial extract (filters stubs/empty pages)
-        guard let extract, extract.count >= 280 else { return false }
-
-        // Filter out disambiguation pages
-        if title.contains("(disambiguation)") {
-            return false
-        }
-
-        return true
+        // Filter out disambiguation pages; everything else with a page shows.
+        !title.contains("(disambiguation)")
     }
 }
