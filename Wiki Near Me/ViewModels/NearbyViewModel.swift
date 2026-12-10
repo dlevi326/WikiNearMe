@@ -115,14 +115,13 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
             )
             try Task.checkCancellation()
 
-            // geosearch already returns distance + type, so keep only landmarks,
-            // filter to the radius, and sort nearest-first. No cap: a larger
-            // radius should surface every landmark in range (the whole point of
-            // the slider), so we enrich them all. In a dense area over a wide
-            // radius this can be a few hundred summary fetches — the accepted
-            // cost of the radius actually mattering.
+            // geosearch already returns distance, so filter to the radius and
+            // sort nearest-first. No type filter: every geotagged page in range
+            // is a candidate. No cap: a larger radius should surface everything
+            // in range (the whole point of the slider), so we enrich them all.
+            // In a dense area over a wide radius this can be a few hundred
+            // summary fetches — the accepted cost of the radius actually mattering.
             let candidates = geoResults
-                .filter { $0.isLandmark }
                 .filter { ($0.distanceMeters ?? .infinity) <= Double(radiusMeters) }
                 .sorted { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) }
 
