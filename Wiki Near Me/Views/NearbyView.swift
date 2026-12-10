@@ -212,11 +212,23 @@ struct NearbyView: View {
         Group {
             switch viewMode {
             case .list:
-                ArticleListView(
-                    articles: viewModel.articles,
-                    selectedArticle: $viewModel.selectedArticle,
-                    onRefresh: { await viewModel.refreshArticles() }
-                )
+                VStack(spacing: 0) {
+                    // The popularity filter trims the list but not the map, so
+                    // surface it here — otherwise the list looks mysteriously
+                    // shorter than the map with no explanation.
+                    if viewModel.isPopularityFilterHiding {
+                        PopularityFilterBanner(
+                            shown: viewModel.articles.count,
+                            total: viewModel.curatedArticles.count,
+                            onShowAll: { viewModel.minPopularity = 0 }
+                        )
+                    }
+                    ArticleListView(
+                        articles: viewModel.articles,
+                        selectedArticle: $viewModel.selectedArticle,
+                        onRefresh: { await viewModel.refreshArticles() }
+                    )
+                }
                 .transition(.opacity)
             case .map:
                 ArticleMapView(viewModel: viewModel)
@@ -404,6 +416,42 @@ struct DemoLocationBanner: View {
             Rectangle()
                 .frame(height: 1)
                 .foregroundColor(.orange.opacity(0.2)),
+            alignment: .bottom
+        )
+    }
+}
+
+/// Shown above the list when the popularity filter is hiding articles, so the
+/// shorter list (vs. the full map) is explained and one tap restores it.
+struct PopularityFilterBanner: View {
+    let shown: Int
+    let total: Int
+    let onShowAll: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                .foregroundStyle(.blue)
+                .font(.system(size: 15))
+
+            Text("Showing \(shown) of \(total) · popularity filter on")
+                .font(.caption)
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 8)
+
+            Button("Show all", action: onShowAll)
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("showAllButton")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.blue.opacity(0.08))
+        .overlay(
+            Rectangle()
+                .frame(height: 1)
+                .foregroundColor(.blue.opacity(0.15)),
             alignment: .bottom
         )
     }

@@ -91,6 +91,13 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
         radiusMeters = max(10, Int(meters))
     }
 
+    /// True when the popularity filter is actually hiding articles from the
+    /// list. The map ignores this filter, so without surfacing it the list looks
+    /// mysteriously shorter than the map.
+    var isPopularityFilterHiding: Bool {
+        minPopularity > 0 && articles.count < curatedArticles.count
+    }
+
     // MARK: - Refresh Articles
 
     /// Refresh the nearby list. Cancels any in-flight refresh first, so rapid
