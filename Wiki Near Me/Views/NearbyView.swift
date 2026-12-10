@@ -96,8 +96,10 @@ struct NearbyView: View {
                 }
             }
             .sheet(isPresented: $showFilters) {
-                FiltersSheet(viewModel: viewModel)
-                    .presentationDetents([.height(260), .large])
+                // Ranking only orders the list, so hide it in Map mode (#13) —
+                // the radius still applies there since it changes what's fetched.
+                FiltersSheet(viewModel: viewModel, showRanking: viewMode == .list)
+                    .presentationDetents([.height(300), .large])
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: Binding(
@@ -290,6 +292,7 @@ private struct LocationSuggestionRow: View {
 /// stays the primary surface. Revealed on demand from the toolbar.
 private struct FiltersSheet: View {
     @Bindable var viewModel: NearbyViewModel
+    let showRanking: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -328,13 +331,26 @@ private struct FiltersSheet: View {
                         .accessibilityIdentifier("radiusSlider")
                     }
 
-                    Picker("Sort by", selection: $viewModel.sortOption) {
-                        ForEach(NearbyViewModel.SortOption.allCases, id: \.self) { option in
-                            Text(option.displayName).tag(option)
+                    if showRanking {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Ranking")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+
+                            Slider(value: $viewModel.popularityWeight, in: 0...1, step: 0.05)
+                                .tint(.blue)
+                                .accessibilityIdentifier("rankingSlider")
+                                .accessibilityLabel("Ranking: nearby to popular")
+
+                            HStack {
+                                Text("Nearby")
+                                Spacer()
+                                Text("Popular")
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("sortPicker")
                 }
                 .padding(20)
             }

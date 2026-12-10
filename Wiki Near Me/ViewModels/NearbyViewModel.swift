@@ -37,11 +37,15 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     var isLoading = false
     var error: NearbyError?
 
-    // Sort option with UserDefaults persistence
-    var sortOption: SortOption = SortOption(rawValue: UserDefaults.standard.string(forKey: "selectedSortOption") ?? "") ?? .curated {
+    // How strongly popularity pulls against distance in the ranking, 0...1.
+    // 0 = pure nearest-first (the default/base ordering), 1 = pure popularity,
+    // anywhere between blends the two. Persisted across launches.
+    // `.double(forKey:)` returns 0 for an unset key, which is exactly our default.
+    var popularityWeight: Double = UserDefaults.standard.double(forKey: "popularityWeight") {
         didSet {
-            UserDefaults.standard.set(sortOption.rawValue, forKey: "selectedSortOption")
-            // Re-sort articles when option changes
+            UserDefaults.standard.set(popularityWeight, forKey: "popularityWeight")
+            // Re-rank live as the slider moves — it's an in-memory sort of a
+            // small list, so continuous feedback is cheap.
             if !articles.isEmpty {
                 articles = sortArticles(articles)
             }
@@ -66,21 +70,6 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     // filtering still leaves a full list.
     private let maxCandidates = 60
     private let displayLimit = 50
-
-    // Sort options
-    enum SortOption: String, CaseIterable, Codable {
-        case curated = "curated"
-        case distance = "distance"
-        case popularity = "popularity"
-
-        var displayName: String {
-            switch self {
-            case .curated: return "Smart Sort"
-            case .distance: return "Nearest First"
-            case .popularity: return "Most Popular"
-            }
-        }
-    }
 
     init(provider: WikipediaProviding = WikipediaClient()) {
         self.provider = provider
@@ -170,7 +159,10 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
             }
             return updated
         }
-        if sortOption == .popularity {
+        // Pageviews are the real popularity signal (the initial sort used a
+        // fallback proxy), so re-rank once they land — but only if popularity
+        // actually factors into the current ordering.
+        if popularityWeight > 0 {
             articles = sortArticles(articles)
         }
     }
@@ -183,15 +175,45 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
         return Array(sorted.prefix(displayLimit))
     }
 
+    /// Order the list by blending distance and popularity according to
+    /// `popularityWeight`. At weight 0 this is a plain nearest-first sort; higher
+    /// weights pull more popular pages up.
     private func sortArticles(_ articles: [Article]) -> [Article] {
-        switch sortOption {
-        case .curated:
-            return articles.sorted { $0.curationScore() < $1.curationScore() }
-        case .distance:
+        // Fast path / base case: pure nearest-first. Also avoids the ranking
+        // work below and keeps geosearch's own tie ordering.
+        guard popularityWeight > 0, articles.count > 1 else {
             return articles.sorted { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) }
-        case .popularity:
-            return articles.sorted { $0.popularityScore > $1.popularityScore }
         }
+
+        // Rank-normalize each axis to [0, 1] (0 = best) rather than min-max
+        // scaling the raw values. Pageviews are heavily skewed — one famous
+        // landmark can dwarf everything nearby — so raw scaling would squash the
+        // rest together and make the slider feel dead until the very top. Ranks
+        // spread the field evenly, so the blend responds smoothly across the slider.
+        let denominator = Double(articles.count - 1)
+
+        var distanceRank: [String: Double] = [:]
+        for (rank, article) in articles
+            .sorted(by: { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) })
+            .enumerated() {
+            distanceRank[article.id] = Double(rank) / denominator
+        }
+
+        var popularityRank: [String: Double] = [:]
+        for (rank, article) in articles
+            .sorted(by: { $0.popularityScore > $1.popularityScore })
+            .enumerated() {
+            popularityRank[article.id] = Double(rank) / denominator
+        }
+
+        let w = popularityWeight
+        func cost(_ article: Article) -> Double {
+            let d = distanceRank[article.id] ?? 0
+            let p = popularityRank[article.id] ?? 0
+            return (1 - w) * d + w * p
+        }
+
+        return articles.sorted { cost($0) < cost($1) }
     }
 
     // MARK: - Location Search
