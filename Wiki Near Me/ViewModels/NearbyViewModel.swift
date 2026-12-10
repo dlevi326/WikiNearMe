@@ -32,19 +32,27 @@ enum NearbyError: Error, Equatable {
 @Observable
 class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     // State
+    // `articles` is the displayed list: always nearest-first, with the
+    // popularity filter applied. `curatedArticles` is the unfiltered superset we
+    // derive it from — kept around so lowering the slider can bring pages back
+    // (filtering is destructive; we can't recover hidden items from `articles`).
+    // The map pins `curatedArticles`, not `articles`: the popularity filter is a
+    // list-only control (hidden in Map mode), so it must not strip map pins.
     var articles: [Article] = []
+    var curatedArticles: [Article] = []
     var selectedArticle: Article?
     var isLoading = false
     var error: NearbyError?
 
-    // Sort option with UserDefaults persistence
-    var sortOption: SortOption = SortOption(rawValue: UserDefaults.standard.string(forKey: "selectedSortOption") ?? "") ?? .curated {
+    // Minimum-popularity filter, 0...1. Ordering is always nearest-first; this
+    // only hides the least-popular pages. 0 = show everything (the default);
+    // higher drops more obscure pages. Persisted across launches.
+    // `.double(forKey:)` returns 0 for an unset key, which is exactly our default.
+    var minPopularity: Double = UserDefaults.standard.double(forKey: "minPopularity") {
         didSet {
-            UserDefaults.standard.set(sortOption.rawValue, forKey: "selectedSortOption")
-            // Re-sort articles when option changes
-            if !articles.isEmpty {
-                articles = sortArticles(articles)
-            }
+            UserDefaults.standard.set(minPopularity, forKey: "minPopularity")
+            // Re-apply the filter live as the slider moves — cheap in-memory work.
+            articles = applyPopularityFilter(curatedArticles)
         }
     }
 
@@ -66,21 +74,6 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     // filtering still leaves a full list.
     private let maxCandidates = 60
     private let displayLimit = 50
-
-    // Sort options
-    enum SortOption: String, CaseIterable, Codable {
-        case curated = "curated"
-        case distance = "distance"
-        case popularity = "popularity"
-
-        var displayName: String {
-            switch self {
-            case .curated: return "Smart Sort"
-            case .distance: return "Nearest First"
-            case .popularity: return "Most Popular"
-            }
-        }
-    }
 
     init(provider: WikipediaProviding = WikipediaClient()) {
         self.provider = provider
@@ -140,10 +133,11 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
             let enriched = await provider.fetchSummaries(for: Array(candidates), maxConcurrent: 8)
             try Task.checkCancellation()
 
-            articles = curateArticles(enriched)
+            curatedArticles = curateArticles(enriched)
+            articles = applyPopularityFilter(curatedArticles)
             isLoading = false
 
-            fetchPageviewsInBackground(for: articles.map { $0.title })
+            fetchPageviewsInBackground(for: curatedArticles.map { $0.title })
         } catch {
             // A newer refresh superseded this one (cancellation surfaces either
             // as CancellationError or URLError.cancelled) — leave state alone.
@@ -163,15 +157,20 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
 
     private func applyPageviews(_ data: [String: Int]) {
         guard !data.isEmpty else { return }
-        articles = articles.map { article in
+        curatedArticles = curatedArticles.map { article in
             var updated = article
             if let views = data[article.title] {
                 updated.pageviews = views
             }
             return updated
         }
-        if sortOption == .popularity {
-            articles = sortArticles(articles)
+        // Pageviews are the real popularity signal (the filter used a fallback
+        // proxy until now), so re-apply the filter once they land — but only if
+        // the filter is actually active.
+        if minPopularity > 0 {
+            articles = applyPopularityFilter(curatedArticles)
+        } else {
+            articles = curatedArticles
         }
     }
 
@@ -179,19 +178,39 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
 
     private func curateArticles(_ articles: [Article]) -> [Article] {
         let filtered = articles.filter { $0.meetsCurationCriteria }
-        let sorted = sortArticles(filtered)
+        // Ordering is always nearest-first; the popularity slider only filters.
+        let sorted = filtered.sorted { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) }
         return Array(sorted.prefix(displayLimit))
     }
 
-    private func sortArticles(_ articles: [Article]) -> [Article] {
-        switch sortOption {
-        case .curated:
-            return articles.sorted { $0.curationScore() < $1.curationScore() }
-        case .distance:
-            return articles.sorted { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) }
-        case .popularity:
-            return articles.sorted { $0.popularityScore > $1.popularityScore }
-        }
+    /// The maximum share of the list the filter may hide at the top of the
+    /// slider, so "Only popular" still leaves a usable list rather than collapsing
+    /// it to a single pin.
+    private let maxFilterDropFraction = 0.8
+
+    /// Hide the least-popular pages according to `minPopularity`, preserving the
+    /// incoming (nearest-first) order among the survivors.
+    ///
+    /// The threshold is relative — it drops a fraction of *this* result set by
+    /// popularity rank, not an absolute pageview count. Pageviews are heavily
+    /// skewed and vary wildly by area (a quiet neighborhood's top page may have
+    /// few views), so a fixed number would hide everything in some places and
+    /// nothing in others; a rank-based cut adapts to whatever is nearby.
+    private func applyPopularityFilter(_ articles: [Article]) -> [Article] {
+        guard minPopularity > 0, articles.count > 1 else { return articles }
+
+        let dropFraction = minPopularity * maxFilterDropFraction
+        let keepCount = max(1, Int((Double(articles.count) * (1 - dropFraction)).rounded()))
+
+        // IDs of the most-popular `keepCount` pages, then filter the original
+        // list down to those — keeping its nearest-first order.
+        let keptIDs = Set(
+            articles
+                .sorted { $0.popularityScore > $1.popularityScore }
+                .prefix(keepCount)
+                .map { $0.id }
+        )
+        return articles.filter { keptIDs.contains($0.id) }
     }
 
     // MARK: - Location Search

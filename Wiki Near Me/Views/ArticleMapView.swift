@@ -14,9 +14,11 @@ struct ArticleMapView: View {
     @State private var position: MapCameraPosition = .automatic
     @State private var cameraCenter: CLLocationCoordinate2D?
 
-    // Only articles with coordinates can be pinned.
+    // Only articles with coordinates can be pinned. Use the unfiltered curated
+    // set, not `articles`: the popularity filter is a list-only control (hidden
+    // in Map mode), so it must not hide map pins the user can't restore here.
     private var mappableArticles: [Article] {
-        viewModel.articles.filter { $0.coordinate != nil }
+        viewModel.curatedArticles.filter { $0.coordinate != nil }
     }
 
     // Show "Search this area" once the camera has moved well away from the

@@ -72,16 +72,6 @@ struct Article: Identifiable, Codable, Hashable {
         return category.lowercased() == "landmark"
     }
     
-    /// Calculate curation score (lower is better)
-    func curationScore() -> Double {
-        let baseDistance = distanceMeters ?? 999999
-        let thumbnailBoost = thumbnailURL != nil ? 200.0 : 0.0
-        let extractLength = Double(extract?.count ?? 0)
-        let extractBoost = min(extractLength, 1200) * 0.1
-        
-        return baseDistance - thumbnailBoost - extractBoost
-    }
-    
     /// Calculate popularity score (higher is better)
     /// Falls back to extract length + thumbnail bonus if pageviews unavailable
     var popularityScore: Int {

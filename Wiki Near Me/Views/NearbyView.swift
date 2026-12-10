@@ -96,8 +96,11 @@ struct NearbyView: View {
                 }
             }
             .sheet(isPresented: $showFilters) {
-                FiltersSheet(viewModel: viewModel)
-                    .presentationDetents([.height(260), .large])
+                // The popularity filter only affects the list, so hide it in Map
+                // mode (#13) — the radius still applies there since it changes
+                // what's fetched.
+                FiltersSheet(viewModel: viewModel, showPopularityFilter: viewMode == .list)
+                    .presentationDetents([.height(300), .large])
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: Binding(
@@ -290,6 +293,7 @@ private struct LocationSuggestionRow: View {
 /// stays the primary surface. Revealed on demand from the toolbar.
 private struct FiltersSheet: View {
     @Bindable var viewModel: NearbyViewModel
+    let showPopularityFilter: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -328,13 +332,26 @@ private struct FiltersSheet: View {
                         .accessibilityIdentifier("radiusSlider")
                     }
 
-                    Picker("Sort by", selection: $viewModel.sortOption) {
-                        ForEach(NearbyViewModel.SortOption.allCases, id: \.self) { option in
-                            Text(option.displayName).tag(option)
+                    if showPopularityFilter {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Minimum Popularity")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+
+                            Slider(value: $viewModel.minPopularity, in: 0...1, step: 0.05)
+                                .tint(.blue)
+                                .accessibilityIdentifier("popularityFilterSlider")
+                                .accessibilityLabel("Minimum popularity: show all to only popular")
+
+                            HStack {
+                                Text("Show all")
+                                Spacer()
+                                Text("Only popular")
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("sortPicker")
                 }
                 .padding(20)
             }
