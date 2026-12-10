@@ -70,11 +70,6 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     // In-flight refresh, so a new search/radius change cancels the previous one.
     private var refreshTask: Task<Void, Never>?
 
-    // Fetch summaries for a few more candidates than we display, so curation
-    // filtering still leaves a full list.
-    private let maxCandidates = 60
-    private let displayLimit = 50
-
     init(provider: WikipediaProviding = WikipediaClient()) {
         self.provider = provider
         super.init()
@@ -121,16 +116,17 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
             try Task.checkCancellation()
 
             // geosearch already returns distance + type, so keep only landmarks,
-            // filter to the radius, sort nearest-first, and cap BEFORE enrichment
-            // — this avoids fetching summaries for pages we'd only discard, the
-            // main cost of a refresh.
+            // filter to the radius, and sort nearest-first. No cap: a larger
+            // radius should surface every landmark in range (the whole point of
+            // the slider), so we enrich them all. In a dense area over a wide
+            // radius this can be a few hundred summary fetches — the accepted
+            // cost of the radius actually mattering.
             let candidates = geoResults
                 .filter { $0.isLandmark }
                 .filter { ($0.distanceMeters ?? .infinity) <= Double(radiusMeters) }
                 .sorted { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) }
-                .prefix(maxCandidates)
 
-            let enriched = await provider.fetchSummaries(for: Array(candidates), maxConcurrent: 8)
+            let enriched = await provider.fetchSummaries(for: candidates, maxConcurrent: 8)
             try Task.checkCancellation()
 
             curatedArticles = curateArticles(enriched)
@@ -179,8 +175,8 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     private func curateArticles(_ articles: [Article]) -> [Article] {
         let filtered = articles.filter { $0.meetsCurationCriteria }
         // Ordering is always nearest-first; the popularity slider only filters.
-        let sorted = filtered.sorted { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) }
-        return Array(sorted.prefix(displayLimit))
+        // No display cap: everything in the radius that survives curation shows.
+        return filtered.sorted { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) }
     }
 
     /// The maximum share of the list the filter may hide at the top of the

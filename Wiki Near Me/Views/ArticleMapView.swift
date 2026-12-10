@@ -33,6 +33,12 @@ struct ArticleMapView: View {
     var body: some View {
         Map(position: $position, selection: $viewModel.selectedArticle) {
             UserAnnotation()
+            // Radius circle, so it's visible how far the current search reaches.
+            if let center = viewModel.currentCoordinate {
+                MapCircle(center: center, radius: CLLocationDistance(viewModel.radiusMeters))
+                    .foregroundStyle(.blue.opacity(0.08))
+                    .stroke(.blue.opacity(0.5), lineWidth: 1.5)
+            }
             ForEach(mappableArticles) { article in
                 if let coordinate = article.coordinate {
                     Marker(article.title, coordinate: coordinate.clCoordinate)
@@ -47,6 +53,17 @@ struct ArticleMapView: View {
         }
         .onMapCameraChange(frequency: .onEnd) { context in
             cameraCenter = context.region.center
+        }
+        .overlay(alignment: .topLeading) {
+            Text("^[\(mappableArticles.count) result](inflect: true)")
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(.regularMaterial, in: Capsule())
+                .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                .padding(.leading, 12)
+                .padding(.top, 12)
+                .accessibilityIdentifier("resultCountBadge")
         }
         .overlay(alignment: .top) {
             if showSearchArea {

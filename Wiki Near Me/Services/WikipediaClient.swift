@@ -123,7 +123,11 @@ actor WikipediaClient: WikipediaProviding {
             URLQueryItem(name: "list", value: "geosearch"),
             URLQueryItem(name: "gscoord", value: "\(coordinate.latitude)|\(coordinate.longitude)"),
             URLQueryItem(name: "gsradius", value: String(radiusMeters)),
-            URLQueryItem(name: "gslimit", value: "100"),
+            // 500 is the max geosearch returns for normal clients. Geosearch is
+            // nearest-first, so a smaller cap in a dense area never reaches the
+            // edge of a large radius — the nearest N fill it. We want every
+            // landmark in range, so ask for as many as the API will give.
+            URLQueryItem(name: "gslimit", value: "500"),
             URLQueryItem(name: "gsprop", value: "type|name|country|region|globe|dim|dist")
         ]
 
