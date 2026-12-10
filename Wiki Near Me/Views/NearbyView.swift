@@ -97,7 +97,7 @@ struct NearbyView: View {
             }
             .sheet(isPresented: $showFilters) {
                 FiltersSheet(viewModel: viewModel)
-                    .presentationDetents([.height(240)])
+                    .presentationDetents([.height(260), .large])
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: Binding(
@@ -256,9 +256,14 @@ private struct LocationSuggestionRow: View {
 
     var body: some View {
         Button {
-            searchText = suggestion.title
+            // dismissSearch() clears the bound text, so re-apply the chosen
+            // place name afterward — the field should keep identifying (and stay
+            // editable for) the active location, Maps-style.
             dismissSearch()
-            Task { await viewModel.selectLocationSuggestion(suggestion) }
+            Task { @MainActor in
+                searchText = suggestion.title
+                await viewModel.selectLocationSuggestion(suggestion)
+            }
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "mappin.circle.fill")
@@ -289,48 +294,50 @@ private struct FiltersSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Search Radius")
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                        Spacer()
-                        Text(String(format: "%.1f mi", viewModel.radiusMiles))
-                            .font(.subheadline)
-                            .foregroundStyle(.blue)
-                            .fontWeight(.semibold)
-                    }
-
-                    Slider(
-                        value: Binding(
-                            get: { viewModel.radiusMiles },
-                            set: { viewModel.setRadiusMiles($0) }
-                        ),
-                        in: 0.1...5.0,
-                        step: 0.1,
-                        onEditingChanged: { editing in
-                            // Refresh only when the drag ends, not on every tick.
-                            if !editing {
-                                Task { await viewModel.refreshArticles() }
-                            }
+            // Scrollable so the controls stay reachable at accessibility Dynamic
+            // Type sizes, where the content outgrows the compact detent.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Search Radius")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                            Spacer()
+                            Text(String(format: "%.1f mi", viewModel.radiusMiles))
+                                .font(.subheadline)
+                                .foregroundStyle(.blue)
+                                .fontWeight(.semibold)
                         }
-                    )
-                    .tint(.blue)
-                    .accessibilityIdentifier("radiusSlider")
-                }
 
-                Picker("Sort by", selection: $viewModel.sortOption) {
-                    ForEach(NearbyViewModel.SortOption.allCases, id: \.self) { option in
-                        Text(option.displayName).tag(option)
+                        Slider(
+                            value: Binding(
+                                get: { viewModel.radiusMiles },
+                                set: { viewModel.setRadiusMiles($0) }
+                            ),
+                            in: 0.1...5.0,
+                            step: 0.1,
+                            onEditingChanged: { editing in
+                                // Refresh only when the drag ends, not on every tick.
+                                if !editing {
+                                    Task { await viewModel.refreshArticles() }
+                                }
+                            }
+                        )
+                        .tint(.blue)
+                        .accessibilityIdentifier("radiusSlider")
                     }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("sortPicker")
 
-                Spacer(minLength: 0)
+                    Picker("Sort by", selection: $viewModel.sortOption) {
+                        ForEach(NearbyViewModel.SortOption.allCases, id: \.self) { option in
+                            Text(option.displayName).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("sortPicker")
+                }
+                .padding(20)
             }
-            .padding(20)
             .navigationTitle("Filters")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
