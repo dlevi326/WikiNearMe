@@ -33,8 +33,6 @@ struct NearbyView: View {
                     
                     controlsCard
 
-                    categoryChips
-
                     contentView
                 }
                 .overlay(alignment: .top) {
@@ -90,41 +88,6 @@ struct NearbyView: View {
         .ignoresSafeArea()
     }
     
-    @ViewBuilder private var categoryChips: some View {
-        if !viewModel.availableCategories.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    categoryChip(title: "All", isSelected: viewModel.selectedCategory == nil) {
-                        viewModel.selectedCategory = nil
-                    }
-                    ForEach(viewModel.availableCategories, id: \.self) { category in
-                        categoryChip(title: category, isSelected: viewModel.selectedCategory == category) {
-                            viewModel.selectedCategory = (viewModel.selectedCategory == category) ? nil : category
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
-            }
-        }
-    }
-
-    private func categoryChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(isSelected ? .white : .primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(
-                    Capsule().fill(isSelected ? Color.blue : Color(.secondarySystemGroupedBackground))
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("categoryChip_\(title)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
     private var controlsCard: some View {
         VStack(spacing: 16) {
             searchBar
@@ -399,7 +362,7 @@ struct NearbyView: View {
             switch viewMode {
             case .list:
                 ArticleListView(
-                    articles: viewModel.displayedArticles,
+                    articles: viewModel.articles,
                     selectedArticle: $viewModel.selectedArticle,
                     onRefresh: { await viewModel.refreshArticles() }
                 )

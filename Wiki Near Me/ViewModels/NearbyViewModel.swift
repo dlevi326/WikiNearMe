@@ -37,10 +37,6 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     var isLoading = false
     var error: NearbyError?
 
-    // Category filter (derived from current results)
-    var availableCategories: [String] = []
-    var selectedCategory: String?
-
     // Sort option with UserDefaults persistence
     var sortOption: SortOption = SortOption(rawValue: UserDefaults.standard.string(forKey: "selectedSortOption") ?? "") ?? .curated {
         didSet {
@@ -70,12 +66,6 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     // filtering still leaves a full list.
     private let maxCandidates = 60
     private let displayLimit = 50
-
-    // Articles after applying the selected category filter (what views render).
-    var displayedArticles: [Article] {
-        guard let selectedCategory else { return articles }
-        return articles.filter { $0.categoryLabel == selectedCategory }
-    }
 
     // Sort options
     enum SortOption: String, CaseIterable, Codable {
@@ -137,10 +127,12 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
             )
             try Task.checkCancellation()
 
-            // geosearch already returns distance, so filter to the radius, sort
-            // nearest-first, and cap BEFORE enrichment — this avoids fetching
-            // summaries for pages we'd only discard, the main cost of a refresh.
+            // geosearch already returns distance + type, so keep only landmarks,
+            // filter to the radius, sort nearest-first, and cap BEFORE enrichment
+            // — this avoids fetching summaries for pages we'd only discard, the
+            // main cost of a refresh.
             let candidates = geoResults
+                .filter { $0.isLandmark }
                 .filter { ($0.distanceMeters ?? .infinity) <= Double(radiusMeters) }
                 .sorted { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) }
                 .prefix(maxCandidates)
@@ -149,7 +141,6 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
             try Task.checkCancellation()
 
             articles = curateArticles(enriched)
-            rebuildCategories()
             isLoading = false
 
             fetchPageviewsInBackground(for: articles.map { $0.title })
@@ -200,15 +191,6 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
             return articles.sorted { ($0.distanceMeters ?? .infinity) < ($1.distanceMeters ?? .infinity) }
         case .popularity:
             return articles.sorted { $0.popularityScore > $1.popularityScore }
-        }
-    }
-
-    private func rebuildCategories() {
-        let categories = Set(articles.compactMap { $0.categoryLabel })
-        availableCategories = categories.sorted()
-        // Drop a stale selection that no longer exists in the new results.
-        if let selectedCategory, !availableCategories.contains(selectedCategory) {
-            self.selectedCategory = nil
         }
     }
 

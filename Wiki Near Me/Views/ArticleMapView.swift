@@ -16,7 +16,7 @@ struct ArticleMapView: View {
 
     // Only articles with coordinates can be pinned.
     private var mappableArticles: [Article] {
-        viewModel.displayedArticles.filter { $0.coordinate != nil }
+        viewModel.articles.filter { $0.coordinate != nil }
     }
 
     // Show "Search this area" once the camera has moved well away from the
