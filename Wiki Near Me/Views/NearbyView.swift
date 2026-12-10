@@ -11,43 +11,95 @@ import SwiftUI
 struct NearbyView: View {
     @Environment(LocationManager.self) private var locationManager
     @Bindable var viewModel: NearbyViewModel
-    
+
     @State private var viewMode: ViewMode = .list
     @State private var searchText = ""
-    
+    @State private var showFilters = false
+
     enum ViewMode {
         case list, map
     }
-    
+
     var body: some View {
         NavigationStack {
             ZStack {
                 backgroundGradient
-                
+
                 VStack(spacing: 0) {
                     // Demo location banner
                     if locationManager.isUsingDemoLocation {
                         DemoLocationBanner(locationManager: locationManager)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    
-                    controlsCard
 
                     contentView
                 }
-                .overlay(alignment: .top) {
-                    // Suggestions dropdown overlay at VStack level
-                    if !viewModel.locationSuggestions.isEmpty {
-                        GeometryReader { geometry in
-                            suggestionsDropdown
-                                .frame(maxWidth: geometry.size.width - 72)
-                                .padding(.horizontal, 36)
-                                .padding(.top, locationManager.isUsingDemoLocation ? 144 : 84)
-                        }
-                    }
-                }
             }
             .navigationTitle("NearbyWiki")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: "Search a place")
+            .onChange(of: searchText) { _, newValue in
+                viewModel.fetchLocationSuggestions(for: newValue)
+            }
+            .onSubmit(of: .search) {
+                Task { await viewModel.searchLocation(searchText) }
+            }
+            .searchSuggestions {
+                CurrentLocationSuggestion(
+                    viewModel: viewModel,
+                    locationManager: locationManager,
+                    searchText: $searchText
+                )
+                ForEach(viewModel.locationSuggestions) { suggestion in
+                    LocationSuggestionRow(
+                        suggestion: suggestion,
+                        viewModel: viewModel,
+                        searchText: $searchText
+                    )
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showFilters = true
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                    }
+                    .accessibilityLabel("Filters")
+                    .accessibilityIdentifier("filtersButton")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            viewMode = viewMode == .list ? .map : .list
+                        }
+                    } label: {
+                        Image(systemName: viewMode == .list ? "map" : "list.bullet")
+                    }
+                    .accessibilityLabel(viewMode == .list ? "Show map" : "Show list")
+                    .accessibilityIdentifier("viewModeToggle")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await viewModel.refreshArticles() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .rotationEffect(.degrees(viewModel.isLoading ? 360 : 0))
+                            .animation(
+                                viewModel.isLoading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default,
+                                value: viewModel.isLoading
+                            )
+                    }
+                    .disabled(viewModel.isLoading)
+                    .accessibilityLabel("Refresh")
+                    .accessibilityIdentifier("refreshButton")
+                }
+            }
+            .sheet(isPresented: $showFilters) {
+                FiltersSheet(viewModel: viewModel)
+                    .presentationDetents([.height(260), .large])
+                    .presentationDragIndicator(.visible)
+            }
             .sheet(isPresented: Binding(
                 get: { viewModel.selectedArticle != nil && viewMode == .list },
                 set: { if !$0 { viewModel.clearSelection() } }
@@ -76,9 +128,9 @@ struct NearbyView: View {
             }
         }
     }
-    
+
     // MARK: - Subviews
-    
+
     private var backgroundGradient: some View {
         LinearGradient(
             colors: [Color(.systemBackground), Color(.systemGroupedBackground)],
@@ -87,211 +139,7 @@ struct NearbyView: View {
         )
         .ignoresSafeArea()
     }
-    
-    private var controlsCard: some View {
-        VStack(spacing: 16) {
-            searchBar
-            radiusSlider
-            viewModeControls
-        }
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: 20)
-                .fill(Color(.secondarySystemGroupedBackground))
-                .shadow(color: .black.opacity(0.08), radius: 10, y: 5)
-        )
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-    
-    private var searchBar: some View {
-        HStack(spacing: 12) {
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-                    .font(.system(size: 14))
-                TextField("Search location...", text: $searchText)
-                    .onChange(of: searchText) { oldValue, newValue in
-                        viewModel.fetchLocationSuggestions(for: newValue)
-                    }
-                    .onSubmit {
-                        Task {
-                            await viewModel.searchLocation(searchText)
-                        }
-                    }
-                    .accessibilityIdentifier("searchLocationField")
-                
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                        viewModel.locationSuggestions = []
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
-                            .font(.system(size: 14))
-                    }
-                }
-            }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(.systemBackground))
-                    .shadow(color: .black.opacity(0.05), radius: 5, y: 2)
-            )
-            
-            Button {
-                Task {
-                    await viewModel.useCurrentLocation(from: locationManager)
-                }
-            } label: {
-                Image(systemName: "location.fill")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(
-                        LinearGradient(
-                            colors: [.blue, .blue.opacity(0.8)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .blue.opacity(0.3), radius: 5, y: 2)
-            }
-            .accessibilityLabel("Use current location")
-            .accessibilityIdentifier("useCurrentLocationButton")
-        }
-    }
 
-    private var suggestionsDropdown: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(viewModel.locationSuggestions) { suggestion in
-                Button {
-                    searchText = suggestion.title
-                    Task {
-                        await viewModel.selectLocationSuggestion(suggestion)
-                    }
-                } label: {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "mappin.circle.fill")
-                            .foregroundColor(.blue)
-                            .font(.system(size: 20))
-                            .padding(.top, 2)
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(suggestion.title)
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                            
-                            if !suggestion.subtitle.isEmpty {
-                                Text(suggestion.subtitle)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                
-                if suggestion.id != viewModel.locationSuggestions.last?.id {
-                    Divider()
-                        .padding(.leading, 40)
-                }
-            }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(.systemBackground))
-                .shadow(color: .black.opacity(0.1), radius: 8, y: 4)
-        )
-    }
-    
-    private var radiusSlider: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Search Radius")
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                Spacer()
-                Text(String(format: "%.1f mi", viewModel.radiusMiles))
-                    .font(.subheadline)
-                    .foregroundStyle(.blue)
-                    .fontWeight(.semibold)
-            }
-            
-            Slider(
-                value: Binding(
-                    get: { viewModel.radiusMiles },
-                    set: { viewModel.setRadiusMiles($0) }
-                ),
-                in: 0.1...5.0,
-                step: 0.1,
-                onEditingChanged: { editing in
-                    // Refresh only when the drag ends, not on every intermediate tick
-                    if !editing {
-                        Task { await viewModel.refreshArticles() }
-                    }
-                }
-            )
-            .tint(.blue)
-            .accessibilityIdentifier("radiusSlider")
-        }
-    }
-    
-    private var viewModeControls: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Picker("View", selection: $viewMode) {
-                    Label("List", systemImage: "list.bullet").tag(ViewMode.list)
-                    Label("Map", systemImage: "map").tag(ViewMode.map)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("viewModePicker")
-
-                Button {
-                    Task {
-                        await viewModel.refreshArticles()
-                    }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(viewModel.isLoading ? Color.secondary : Color.blue)
-                }
-                .frame(width: 44, height: 44)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(.systemBackground))
-                        .shadow(color: .black.opacity(0.05), radius: 5, y: 2)
-                )
-                .disabled(viewModel.isLoading)
-                .rotationEffect(.degrees(viewModel.isLoading ? 360 : 0))
-                .animation(
-                    viewModel.isLoading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default,
-                    value: viewModel.isLoading
-                )
-                .accessibilityLabel("Refresh")
-                .accessibilityIdentifier("refreshButton")
-            }
-            
-            // Sort picker
-            Picker("Sort by", selection: $viewModel.sortOption) {
-                ForEach(NearbyViewModel.SortOption.allCases, id: \.self) { option in
-                    Text(option.displayName).tag(option)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("sortPicker")
-        }
-    }
-    
     private var contentView: some View {
         ZStack {
             // Keep the map mounted in map mode (so camera state and "Search this
@@ -315,7 +163,7 @@ struct NearbyView: View {
         .animation(.easeInOut(duration: 0.3), value: viewModel.articles.isEmpty)
         .animation(.easeInOut(duration: 0.2), value: viewMode)
     }
-    
+
     private var loadingView: some View {
         VStack(spacing: 20) {
             ProgressView()
@@ -328,7 +176,7 @@ struct NearbyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .transition(.opacity)
     }
-    
+
     private func errorView(error: String) -> some View {
         ContentUnavailableView {
             Label("Error", systemImage: "exclamationmark.triangle")
@@ -347,7 +195,7 @@ struct NearbyView: View {
         }
         .transition(.opacity)
     }
-    
+
     private var emptyView: some View {
         ContentUnavailableView(
             "No Articles Found",
@@ -356,7 +204,7 @@ struct NearbyView: View {
         )
         .transition(.opacity)
     }
-    
+
     private var articlesView: some View {
         Group {
             switch viewMode {
@@ -375,22 +223,148 @@ struct NearbyView: View {
     }
 }
 
+// MARK: - Search Suggestions
+
+/// Pinned "use my current location" row shown at the top of the search
+/// suggestions. Lives in its own view so it can read `dismissSearch`, which is
+/// only valid for descendants of the `.searchable` view.
+private struct CurrentLocationSuggestion: View {
+    let viewModel: NearbyViewModel
+    let locationManager: LocationManager
+    @Binding var searchText: String
+    @Environment(\.dismissSearch) private var dismissSearch
+
+    var body: some View {
+        Button {
+            searchText = ""
+            dismissSearch()
+            Task { await viewModel.useCurrentLocation(from: locationManager) }
+        } label: {
+            Label("Use my current location", systemImage: "location.fill")
+                .foregroundStyle(.blue)
+        }
+        .accessibilityIdentifier("useCurrentLocationButton")
+    }
+}
+
+/// A single MapKit autocomplete result rendered as a search suggestion.
+private struct LocationSuggestionRow: View {
+    let suggestion: LocationSuggestion
+    let viewModel: NearbyViewModel
+    @Binding var searchText: String
+    @Environment(\.dismissSearch) private var dismissSearch
+
+    var body: some View {
+        Button {
+            // dismissSearch() clears the bound text, so re-apply the chosen
+            // place name afterward — the field should keep identifying (and stay
+            // editable for) the active location, Maps-style.
+            dismissSearch()
+            Task { @MainActor in
+                searchText = suggestion.title
+                await viewModel.selectLocationSuggestion(suggestion)
+            }
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "mappin.circle.fill")
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(suggestion.title)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if !suggestion.subtitle.isEmpty {
+                        Text(suggestion.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Filters Sheet
+
+/// Radius + sort controls, pulled out of the main screen so the scrolling list
+/// stays the primary surface. Revealed on demand from the toolbar.
+private struct FiltersSheet: View {
+    @Bindable var viewModel: NearbyViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            // Scrollable so the controls stay reachable at accessibility Dynamic
+            // Type sizes, where the content outgrows the compact detent.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Search Radius")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                            Spacer()
+                            Text(String(format: "%.1f mi", viewModel.radiusMiles))
+                                .font(.subheadline)
+                                .foregroundStyle(.blue)
+                                .fontWeight(.semibold)
+                        }
+
+                        Slider(
+                            value: Binding(
+                                get: { viewModel.radiusMiles },
+                                set: { viewModel.setRadiusMiles($0) }
+                            ),
+                            in: 0.1...5.0,
+                            step: 0.1,
+                            onEditingChanged: { editing in
+                                // Refresh only when the drag ends, not on every tick.
+                                if !editing {
+                                    Task { await viewModel.refreshArticles() }
+                                }
+                            }
+                        )
+                        .tint(.blue)
+                        .accessibilityIdentifier("radiusSlider")
+                    }
+
+                    Picker("Sort by", selection: $viewModel.sortOption) {
+                        ForEach(NearbyViewModel.SortOption.allCases, id: \.self) { option in
+                            Text(option.displayName).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("sortPicker")
+                }
+                .padding(20)
+            }
+            .navigationTitle("Filters")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 /// Banner shown when using demo location
 struct DemoLocationBanner: View {
     let locationManager: LocationManager
-    
+
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "info.circle.fill")
                 .foregroundStyle(.orange)
                 .font(.system(size: 16))
-            
+
             Text("Using demo city (NYC). Enable location in Settings to use your location.")
                 .font(.caption)
                 .foregroundStyle(.primary)
-            
+
             Spacer()
-            
+
             Button("Settings") {
                 locationManager.openSettings()
             }
