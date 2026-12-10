@@ -96,9 +96,10 @@ struct NearbyView: View {
                 }
             }
             .sheet(isPresented: $showFilters) {
-                // Ranking only orders the list, so hide it in Map mode (#13) —
-                // the radius still applies there since it changes what's fetched.
-                FiltersSheet(viewModel: viewModel, showRanking: viewMode == .list)
+                // The popularity filter only affects the list, so hide it in Map
+                // mode (#13) — the radius still applies there since it changes
+                // what's fetched.
+                FiltersSheet(viewModel: viewModel, showPopularityFilter: viewMode == .list)
                     .presentationDetents([.height(300), .large])
                     .presentationDragIndicator(.visible)
             }
@@ -292,7 +293,7 @@ private struct LocationSuggestionRow: View {
 /// stays the primary surface. Revealed on demand from the toolbar.
 private struct FiltersSheet: View {
     @Bindable var viewModel: NearbyViewModel
-    let showRanking: Bool
+    let showPopularityFilter: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -331,21 +332,21 @@ private struct FiltersSheet: View {
                         .accessibilityIdentifier("radiusSlider")
                     }
 
-                    if showRanking {
+                    if showPopularityFilter {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Ranking")
+                            Text("Minimum Popularity")
                                 .font(.subheadline)
                                 .fontWeight(.medium)
 
-                            Slider(value: $viewModel.popularityWeight, in: 0...1, step: 0.05)
+                            Slider(value: $viewModel.minPopularity, in: 0...1, step: 0.05)
                                 .tint(.blue)
-                                .accessibilityIdentifier("rankingSlider")
-                                .accessibilityLabel("Ranking: nearby to popular")
+                                .accessibilityIdentifier("popularityFilterSlider")
+                                .accessibilityLabel("Minimum popularity: show all to only popular")
 
                             HStack {
-                                Text("Nearby")
+                                Text("Show all")
                                 Spacer()
-                                Text("Popular")
+                                Text("Only popular")
                             }
                             .font(.caption)
                             .foregroundStyle(.secondary)
