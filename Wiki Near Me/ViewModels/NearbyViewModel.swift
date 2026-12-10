@@ -70,6 +70,10 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     // In-flight refresh, so a new search/radius change cancels the previous one.
     private var refreshTask: Task<Void, Never>?
 
+    // Background pageview enrichment, cancelled when a newer refresh supersedes
+    // it so stale batches don't pile their lookups on top of the current search.
+    private var pageviewsTask: Task<Void, Never>?
+
     init(provider: WikipediaProviding = WikipediaClient()) {
         self.provider = provider
         super.init()
@@ -143,9 +147,11 @@ class NearbyViewModel: NSObject, MKLocalSearchCompleterDelegate {
     }
 
     private func fetchPageviewsInBackground(for titles: [String]) {
-        Task { [weak self] in
+        pageviewsTask?.cancel()
+        pageviewsTask = Task { [weak self] in
             guard let self else { return }
             let pageviews = await self.provider.fetchPageviews(for: titles)
+            if Task.isCancelled { return }
             self.applyPageviews(pageviews)
         }
     }

@@ -54,35 +54,41 @@ struct ArticleMapView: View {
         .onMapCameraChange(frequency: .onEnd) { context in
             cameraCenter = context.region.center
         }
-        .overlay(alignment: .topLeading) {
-            Text("^[\(mappableArticles.count) result](inflect: true)")
-                .font(.footnote.weight(.semibold))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(.regularMaterial, in: Capsule())
-                .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
-                .padding(.leading, 12)
-                .padding(.top, 12)
-                .accessibilityIdentifier("resultCountBadge")
-        }
+        // Badge and "Search this area" share one top overlay so they stack
+        // vertically — the centered button can't widen into the leading badge
+        // at large Dynamic Type sizes.
         .overlay(alignment: .top) {
-            if showSearchArea {
-                Button {
-                    if let center = cameraCenter {
-                        Task { await viewModel.searchArea(center: center) }
-                    }
-                } label: {
-                    Label("Search this area", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
+            VStack(spacing: 8) {
+                HStack {
+                    Text("^[\(mappableArticles.count) result](inflect: true)")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
                         .background(.regularMaterial, in: Capsule())
-                        .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
+                        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                        .accessibilityIdentifier("resultCountBadge")
+                    Spacer(minLength: 0)
                 }
-                .padding(.top, 12)
-                .accessibilityIdentifier("searchThisAreaButton")
-                .transition(.move(edge: .top).combined(with: .opacity))
+
+                if showSearchArea {
+                    Button {
+                        if let center = cameraCenter {
+                            Task { await viewModel.searchArea(center: center) }
+                        }
+                    } label: {
+                        Label("Search this area", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(.regularMaterial, in: Capsule())
+                            .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
+                    }
+                    .accessibilityIdentifier("searchThisAreaButton")
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
         }
         .overlay(alignment: .bottomTrailing) {
             Button {
